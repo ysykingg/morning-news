@@ -1,0 +1,37 @@
+name: morning-news
+
+on:
+  schedule:
+    - cron: "47 20 * * *"   # 한국시간 05:47
+    - cron: "17 21 * * *"   # 한국시간 06:17 (예비)
+  workflow_dispatch:         # 수동 실행 버튼
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: morning-news
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 build_news.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      # 매일 기록을 남겨 60일 무활동으로 예약이 꺼지는 것을 방지
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/index.html
+          git diff --cached --quiet || (git commit -m "news update" && git push)
