@@ -2,8 +2,8 @@ name: morning-news
 
 on:
   schedule:
-    - cron: "47 20 * * *"   # 한국시간 05:47
-    - cron: "17 21 * * *"   # 한국시간 06:17 (예비)
+    - cron: "47 20,2 * * *"   # 한국시간 05:47, 11:47
+    - cron: "17 21,3 * * *"   # 한국시간 06:17, 12:17 (예비)
   workflow_dispatch:         # 수동 실행 버튼
 
 permissions:
@@ -24,6 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 build_news.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
