@@ -26,6 +26,9 @@ GEMINI_MODEL = "gemini-3.5-flash-lite"
 BODY_CHARS = 3000   # 기사 한 건당 LLM에 보내는 최대 글자 수
 GENERAL_MIN = 3     # 키워드와 상관없는 주요 뉴스로 남겨 두는 자리
 CANDIDATES = 250    # 선별할 때 LLM에 보여주는 최대 사건 수
+RETRY_WAITS = (30, 60, 120)  # Gemini가 일시적으로 실패할 때 재시도 전 대기(초)
+RETRY_BUDGET = 900  # 실행 전체에서 재시도 대기에 쓰는 최대 시간(초)
+waited = 0
 KEYWORDS_FILE = Path(__file__).with_name("keywords.json")
 # 의견 기사, 단순 공지 등은 제외
 SKIP = re.compile(r"[\[<【(](사설|칼럼|기고|시론|기자수첩|데스크|인사|부고|부음|동정|게시판|포토|사진|화보|영상|날씨|오늘의 ?[^\]>】)]{0,8}(일정|운세))")
@@ -111,7 +114,8 @@ def ask_gemini(prompt, key):
     req = urllib.request.Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
         data=body, headers={"Content-Type": "application/json", "x-goog-api-key": key})
-    for attempt in (1, 2):
+    global waited
+    for attempt, wait in enumerate(RETRY_WAITS + (None,), 1):
         try:
             with urllib.request.urlopen(req, timeout=90) as res:
                 parts = json.load(res)["candidates"][0]["content"]["parts"]
@@ -119,9 +123,11 @@ def ask_gemini(prompt, key):
         except Exception as e:
             detail = e.read().decode("utf-8", "replace")[:500] if hasattr(e, "read") else ""
             print(f"Gemini 호출 실패({attempt}차): {e} {detail}", file=sys.stderr)
-            if attempt == 2 or getattr(e, "code", None) in (400, 401, 403, 404):
+            if (wait is None or waited + wait > RETRY_BUDGET
+                    or getattr(e, "code", None) in (400, 401, 403, 404)):
                 return {}
-            time.sleep(30)
+            waited += wait
+            time.sleep(wait)
 
 
 def ai_summaries(groups):
@@ -370,6 +376,11 @@ def main():
             seen += g["features"]
         ai_summaries(groups)
         sections.append((key, name, groups, errors))
+    # 요약이 하나도 안 된 분야는 다른 분야를 끝낸 뒤 한 번 더 시도
+    for _, name, groups, _ in sections:
+        if groups and not any("ai" in g for g in groups):
+            print(f"{name} AI 요약 다시 시도")
+            ai_summaries(groups)
     if not total:
         sys.exit("기사를 하나도 가져오지 못했습니다. 기존 페이지를 유지합니다.")
     out = Path("site")
