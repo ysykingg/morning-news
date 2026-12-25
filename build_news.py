@@ -12,19 +12,21 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
-CATEGORIES = [("politics", "정치"), ("economy", "경제"), ("society", "사회"), ("sports", "스포츠")]
+CATEGORIES = [("politics", "정치"), ("economy", "경제"), ("society", "사회"), ("sports", "스포츠"), ("entertainment", "연예")]
 KHAN = "https://www.khan.co.kr/rss/rssdata/"
 CHOSUN = "https://www.chosun.com/arc/outboundfeeds/rss/category/{}/?outputType=xml"
 SBS = "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId={}&plink=RSSREADER"
 SOURCES = {  # 언론사별 분야 RSS 주소
     "연합뉴스": {k: f"https://www.yna.co.kr/rss/{k}.xml" for k, _ in CATEGORIES},
-    "뉴시스": {k: f"https://www.newsis.com/RSS/{k}.xml" for k, _ in CATEGORIES},
+    "뉴시스": {k: f"https://www.newsis.com/RSS/{'entertain' if k == 'entertainment' else k}.xml" for k, _ in CATEGORIES},
     "SBS": {"politics": SBS.format("01"), "economy": SBS.format("02"),
-            "society": SBS.format("03"), "sports": SBS.format("09")},
+            "society": SBS.format("03"), "sports": SBS.format("09"), "entertainment": SBS.format("14")},
     "경향신문": {"politics": KHAN + "politic_news.xml", "economy": KHAN + "economy_news.xml",
-             "society": KHAN + "society_news.xml", "sports": KHAN + "kh_sports.xml"},
+             "society": KHAN + "society_news.xml", "sports": KHAN + "kh_sports.xml",
+             "entertainment": KHAN + "kh_entertainment.xml"},
     "조선일보": {"politics": CHOSUN.format("politics"), "economy": CHOSUN.format("economy"),
-             "society": CHOSUN.format("national"), "sports": CHOSUN.format("sports")},
+             "society": CHOSUN.format("national"), "sports": CHOSUN.format("sports"),
+             "entertainment": CHOSUN.format("entertainments")},
 }
 HOURS = 24          # 최근 몇 시간 기사를 볼지
 TOP_N = 10          # 분야별 표시 개수
