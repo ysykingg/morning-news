@@ -13,9 +13,18 @@ from pathlib import Path
 
 KST = timezone(timedelta(hours=9))
 CATEGORIES = [("politics", "정치"), ("economy", "경제"), ("society", "사회"), ("sports", "스포츠")]
-SOURCES = {
-    "연합뉴스": "https://www.yna.co.kr/rss/{}.xml",
-    "뉴시스": "https://www.newsis.com/RSS/{}.xml",
+KHAN = "https://www.khan.co.kr/rss/rssdata/"
+CHOSUN = "https://www.chosun.com/arc/outboundfeeds/rss/category/{}/?outputType=xml"
+SBS = "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId={}&plink=RSSREADER"
+SOURCES = {  # 언론사별 분야 RSS 주소
+    "연합뉴스": {k: f"https://www.yna.co.kr/rss/{k}.xml" for k, _ in CATEGORIES},
+    "뉴시스": {k: f"https://www.newsis.com/RSS/{k}.xml" for k, _ in CATEGORIES},
+    "SBS": {"politics": SBS.format("01"), "economy": SBS.format("02"),
+            "society": SBS.format("03"), "sports": SBS.format("09")},
+    "경향신문": {"politics": KHAN + "politic_news.xml", "economy": KHAN + "economy_news.xml",
+             "society": KHAN + "society_news.xml", "sports": KHAN + "kh_sports.xml"},
+    "조선일보": {"politics": CHOSUN.format("politics"), "economy": CHOSUN.format("economy"),
+             "society": CHOSUN.format("national"), "sports": CHOSUN.format("sports")},
 }
 HOURS = 24          # 최근 몇 시간 기사를 볼지
 TOP_N = 10          # 분야별 표시 개수
@@ -138,7 +147,8 @@ def ai_summaries(groups):
     articles = []
     for n, g in enumerate(groups):
         head = g["items"][0]
-        text = article_text(head["link"]) or head["summary"]
+        feed_body = head.get("body", "")
+        text = feed_body if len(feed_body) >= 500 else article_text(head["link"]) or head["summary"]
         if text:
             articles.append({"id": str(n), "title": head["title"], "lead": head["summary"], "body": text})
     prompt = (
@@ -168,7 +178,8 @@ def parse_feed(data, source):
         if title and link.startswith(("http://", "https://")) and not SKIP.search(title):
             desc = node.findtext("description") or node.findtext("{http://purl.org/rss/1.0/modules/content/}encoded")
             items.append({"title": title, "link": link, "date": date, "source": source,
-                          "summary": summarize(desc)})
+                          "summary": summarize(desc),
+                          "body": plain(html.unescape(node.findtext("{http://purl.org/rss/1.0/modules/content/}encoded") or ""))[:BODY_CHARS]})
     return items
 
 
@@ -288,8 +299,8 @@ def select(name, groups, config):
 
 def collect(key, now):
     items, errors = [], []
-    for source, pattern in SOURCES.items():
-        url = pattern.format(key)
+    for source, urls in SOURCES.items():
+        url = urls[key]
         try:
             found = parse_feed(fetch(url), source)
             found = [i for i in found if not i["date"] or now - i["date"] <= timedelta(hours=HOURS)]
