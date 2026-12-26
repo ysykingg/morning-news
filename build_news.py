@@ -143,7 +143,7 @@ def ask_gemini(prompt, key):
             time.sleep(wait)
 
 
-def ai_summaries(groups):
+def ai_summaries(groups, words=()):
     """분야 하나의 기사들을 한 번의 호출로 요약해 각 묶음에 g["ai"]로 넣는다."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key or not groups:
@@ -158,9 +158,13 @@ def ai_summaries(groups):
             if text:
                 article["body"] = text
         articles.append(article)
+    aliases = tag_aliases(words)
+    names = list(dict.fromkeys(aliases.values()))
+    preferred = f"- 다음 대상에 해당하면 태그는 반드시 이 표기를 써: {json.dumps(names, ensure_ascii=False)}\\n" if names else ""
     prompt = (
         "아래 뉴스 기사마다 태그를 달고, body가 있는 기사는 요약도 해.\n"
         "- tags: 독자의 취향을 파악할 한국어 명사 2~4개. 팀, 인물, 종목, 산업, 주제처럼 다른 날 기사에도 다시 쓸 수 있는 말로, 같은 대상은 항상 같은 표기로.\n"
+        + preferred +
         "- summary: body가 있을 때만 한국어 5~6문장(400~500자). 본문이 짧으면 있는 내용만큼만 쓰고 억지로 늘리지 마.\n"
         "- 요약에는 기사에 적힌 사실만 쓰고 추측, 평가, 배경지식을 더하지 마.\n"
         "- 숫자, 이름, 주체는 원문 그대로 써. 주장이나 의혹은 누가 말했는지 밝혀.\n"
@@ -179,7 +183,27 @@ def ai_summaries(groups):
             g["ai"] = summary.strip()
         if isinstance(tags, list):
             g["tags"] = [t.strip() for t in tags if isinstance(t, str) and t.strip()][:4]
+            g["tags"] = unify_tags(g["tags"], aliases)
     print(f"AI 요약 {sum('ai' in g for g in groups)}/{len(groups[:TOP_N])}건")
+
+
+def tag_aliases(words):
+    """관심 키워드의 표기를 대표 표기로 삼는다. {비교용 글자: 대표 표기}"""
+    table = {}
+    for word in words:
+        name, _, extra = word.partition("(")
+        name = name.strip()
+        for alias in [name] + extra.rstrip(")").split(","):
+            alias = alias.strip()
+            if alias and not alias.endswith("선수"):  # "농구 선수" 같은 설명은 다른 이름이 아니다
+                table[alias.lower().replace(" ", "")] = name
+    if "KIA 타이거즈" in table.values():
+        table["기아타이거즈"] = "KIA 타이거즈"
+    return table
+
+
+def unify_tags(tags, aliases):
+    return list(dict.fromkeys(aliases.get(t.lower().replace(" ", ""), t) for t in tags))
 
 
 def title_words(title):
@@ -355,7 +379,8 @@ def render(sections, now):
                     summary = summarize(page_description(head["link"])) or summary
             tags = g.get("tags") or title_words(head["title"])
             data = (f'data-id="{esc(head["link"])}" data-tags="{esc(json.dumps(tags, ensure_ascii=False))}" '
-                    f'data-ai="{1 if g.get("tags") else 0}"')
+                    f'data-ai="{1 if g.get("tags") else 0}" '
+                    f'data-links="{esc(json.dumps([i["link"] for i in g["items"]]))}"')
             rows.append(f'<li {data}><details><summary>{"<b>관심</b>" if g.get("interest") else ""}{esc(head["title"])}<small>{esc(" | ".join(meta))}</small></summary>'
                         f'<p>{esc(summary or "요약을 가져오지 못했습니다.")}<small>{label}</small></p>'
                         f'<div class="act"><a href="{esc(head["link"])}" target="_blank" rel="noopener">링크 열기</a>'
@@ -383,7 +408,7 @@ section.from-r{{animation:r .18s ease-out}} section.from-l{{animation:l .18s eas
 @keyframes r{{from{{transform:translateX(40px);opacity:.3}}}} @keyframes l{{from{{transform:translateX(-40px);opacity:.3}}}}
 .act{{display:flex;gap:8px;flex-wrap:wrap}} .act button{{margin-left:0;padding:8px 12px;border:1px solid #8886;border-radius:8px;background:none;color:inherit;font-size:14px}}
 .act button.on{{background:#2f6fed;border-color:#2f6fed;color:#fff}}
-li.down summary{{opacity:.45}} li.over{{display:none}}
+li.read details:not([open]) summary{{opacity:.45}} li.down summary{{opacity:.45}} li.over{{display:none}}
 footer{{padding:16px;font-size:13px}} footer button{{font-size:13px}}
 ol{{padding-left:22px}} li{{padding:10px 0;border-bottom:1px solid #8882}}
 summary{{list-style:none;cursor:pointer;font-size:17px}} summary::-webkit-details-marker{{display:none}}
@@ -412,13 +437,13 @@ def main():
         groups = select(name, rank(items, seen), keywords)
         for g in groups:
             seen += g["features"]
-        ai_summaries(groups)
+        ai_summaries(groups, keywords.get(name) or [])
         sections.append((key, name, groups, errors))
     # 요약이 하나도 안 된 분야는 다른 분야를 끝낸 뒤 한 번 더 시도
     for _, name, groups, _ in sections:
         if groups and not any("ai" in g for g in groups):
             print(f"{name} AI 요약 다시 시도")
-            ai_summaries(groups)
+            ai_summaries(groups, keywords.get(name) or [])
     if not total:
         sys.exit("기사를 하나도 가져오지 못했습니다. 기존 페이지를 유지합니다.")
     out = Path("site")

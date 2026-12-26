@@ -56,6 +56,30 @@
     });
   }
 
+  // 펼쳐 본 기사는 흐리게 표시한다. 기록은 7일간 보관.
+  var READ_KEY = "news-read", READ_DAYS = 7, readMemory = {};
+  function loadRead() {
+    try { return JSON.parse(localStorage.getItem(READ_KEY)) || {}; } catch (e) { return readMemory; }
+  }
+  function markRead(li) {
+    var read = loadRead(), now = Date.now();
+    Object.keys(read).forEach(function (k) { if (now - read[k] > READ_DAYS * 864e5) delete read[k]; });
+    JSON.parse(li.dataset.links).forEach(function (link) { read[link] = now; });
+    readMemory = read;
+    try { localStorage.setItem(READ_KEY, JSON.stringify(read)); } catch (e) {}
+    li.classList.add("read");
+  }
+  function showRead() {
+    var read = loadRead();
+    document.querySelectorAll("section li").forEach(function (li) {
+      li.classList.toggle("read", JSON.parse(li.dataset.links).some(function (link) { return read[link]; }));
+    });
+  }
+  // toggle 이벤트는 위로 전달되지 않아 capture로 받는다.
+  main.addEventListener("toggle", function (e) {
+    if (e.target.open) markRead(e.target.closest("li"));
+  }, true);
+
   // 순서는 페이지를 열 때만 바꾼다(누르는 순간 기사가 움직이지 않도록).
   function arrange() {
     var votes = load(), w = weights(votes);
@@ -111,4 +135,5 @@
     if (confirm("저장된 관심·무관심 기록을 모두 지울까요?")) { save({}); arrange(); }
   };
   arrange();
+  showRead();
 })();
